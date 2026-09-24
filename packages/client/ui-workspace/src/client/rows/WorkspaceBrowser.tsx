@@ -256,9 +256,9 @@ function workspaceGroupHalf(e: { clientY: number; currentTarget: HTMLElement }):
 
 type SessionTreeProps = Pick<
   WorkspaceBrowserProps,
-  'useSessionStatus' | 'startSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
+  'useSessionStatus' | 'startSession' | 'startNoFolderSession' | 'open' | 'renderFactorySlot' | 'useContextMenuOpener' | 'useContextMenu'
   | 'insertWorkspaceBefore' | 't' | 'usePanelInfo'
-  | 'useSessionAccess' | 'useWorkspaceAccess'
+  | 'useRemoteAccess' | 'useSessionAccess' | 'useWorkspaceAccess'
 > & PropsRenderSlots<
   | 'sidebar.workspaces.session.row.action'
   | 'sidebar.session.row.trailing'
@@ -329,13 +329,14 @@ function withinGroupOf(parents: ReadonlyMap<string, WorkspaceId | undefined>, ke
 }
 
 /** One project row of the tree, bound to the group it expands and creates Sessions in. */
-function GroupProjectRow({ group, parents, dropWatermarks, setGroupExpanded, startSession, ...rest }:
-Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> & {
+function GroupProjectRow({ group, parents, dropWatermarks, setGroupExpanded, startSession, startNoFolderSession, ...rest }:
+Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate' | 'onCreateNoFolder'> & {
   readonly group: GroupNode
   readonly parents: ReadonlyMap<string, WorkspaceId | undefined>
   readonly dropWatermarks: (drop: (key: string) => boolean) => void
   readonly setGroupExpanded: (key: string, expanded: boolean) => void
   readonly startSession: (workspaceId: WorkspaceId) => void
+  readonly startNoFolderSession: () => void
 }) {
   const toggle = useCallback((): void => {
     if (group.expanded) dropWatermarks(key => withinGroupOf(parents, key, group.key))
@@ -345,14 +346,18 @@ Omit<ComponentProps<typeof ProjectRowItem>, 'group' | 'onToggle' | 'onCreate'> &
     setGroupExpanded(group.key, true)
     startSession(workspaceId)
   }, [group.key, setGroupExpanded, startSession])
-  return <ProjectRowItem {...rest} group={group} onToggle={toggle} onCreate={create} />
+  const createNoFolder = useCallback((): void => {
+    setGroupExpanded(group.key, true)
+    startNoFolderSession()
+  }, [group.key, setGroupExpanded, startNoFolderSession])
+  return <ProjectRowItem {...rest} group={group} onToggle={toggle} onCreate={create} onCreateNoFolder={createNoFolder} />
 }
 
 /** The scrolling session tree; unmounting drops the sessions subscription and the session watermarks. */
 function SessionTree({
-  list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
+  list, useSessionStatus, startSession, startNoFolderSession, open, workspaces, ungroupedSessionIds,
   rowState, onLeaveArchivedOnly,
-  workspaceReady, animationResetKey, usePanelInfo, useSessionAccess, useWorkspaceAccess,
+  workspaceReady, animationResetKey, usePanelInfo, useRemoteAccess, useSessionAccess, useWorkspaceAccess,
   onSessionRenameRequest,
   renderSlot, renderFactorySlot, useContextMenuOpener, useContextMenu,
   insertWorkspaceBefore,
@@ -588,6 +593,7 @@ function SessionTree({
           newShortcut={shortcuts.find(row => row.id === 'session.new')}
           group={group}
           renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu} useContextMenuOpener={useContextMenuOpener}
+          useRemoteAccess={useRemoteAccess}
           useWorkspaceAccess={useWorkspaceAccess}
           containsCurrentDescendant={currentAncestors.has(group.key)}
           home={home}
@@ -596,6 +602,7 @@ function SessionTree({
           dropWatermarks={dropWatermarks}
           setGroupExpanded={setGroupExpanded}
           startSession={startSession}
+          startNoFolderSession={startNoFolderSession}
           drag={workspaceDragProps}
         />
         {childRows.length > 0 && (
@@ -936,12 +943,14 @@ export function WorkspaceBrowser({
   useSectionScroller,
   useSessions,
   useSessionStatus,
+  useRemoteAccess,
   useSessionAccess,
   useWorkspaceAccess,
   useWorkspaces,
   useStore,
   actions,
   startSession,
+  startNoFolderSession,
   open,
   requestSessionRename,
   notifyArchivedNotOpenable,
@@ -1441,6 +1450,7 @@ export function WorkspaceBrowser({
             )
             : (
               <SessionTree
+                useRemoteAccess={useRemoteAccess}
                 useSessionAccess={useSessionAccess}
                 useWorkspaceAccess={useWorkspaceAccess}
                 usePanelInfo={usePanelInfo}
@@ -1462,6 +1472,7 @@ export function WorkspaceBrowser({
                 rowState={rowState}
                 onLeaveArchivedOnly={leaveArchivedOnly}
                 startSession={startSession}
+                startNoFolderSession={startNoFolderSession}
                 open={guardedOpen}
                 insertWorkspaceBefore={insertWorkspaceBefore}
                 revealSessionId={revealSessionId}

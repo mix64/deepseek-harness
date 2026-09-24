@@ -1,5 +1,7 @@
 /** Host Workspace Remote owner: explicit commands and reconnect-safe state. */
 
+import { randomBytes } from 'node:crypto'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -8,7 +10,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { WorkspaceCommands } from './commands.ts'
 import { DirectoryPickerController } from './directory-picker.ts'
 import { WorkspaceFeed, workspaceView } from './feed.ts'
-import { defaultWorkspaceDirectory, validateDocumentsDirectory } from './default-directory.ts'
+import { defaultWorkspaceDirectory, harnessDocumentsDirectory, validateDocumentsDirectory } from './default-directory.ts'
+import { NoFolderCleanup } from './no-folder-cleanup.ts'
 import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
@@ -23,6 +26,7 @@ import type {
   WorkspaceId,
   WorkspaceInsertBeforeRequest,
   WorkspaceInsertSessionBeforeRequest,
+  WorkspaceNoFolderDirectoryValue,
   WorkspaceOrderValue,
   WorkspacePinSessionRequest,
   WorkspacePinValue,
@@ -41,6 +45,21 @@ export interface Config {
   documentsDirectory?: string
   /** Maximum duration of the operating system's Documents lookup. */
   documentsLookupTimeoutMs?: number
+}
+
+/** Parent directory, beside first-use Workspaces, of private no-folder Session directories. */
+const NO_FOLDER_DIRECTORY = 'no-folder'
+
+/**
+ * Name one no-folder Session directory: sortable local creation time plus a random suffix.
+ * @param now - creation time.
+ * @returns a single directory name.
+ */
+function noFolderSessionName(now: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const date = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`
+  const time = `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  return `${date}-${time}-${randomBytes(3).toString('hex')}`
 }
 
 /** Directory policy after schema defaults have been applied. */
@@ -65,6 +84,8 @@ export class WorkspaceController extends TypertRemoteService {
   private readonly config: ResolvedConfig
   private readonly commands: WorkspaceCommands
   private readonly feed: WorkspaceFeed
+  /** Resolved no-folder parent; the Documents lookup runs once per successful resolution. */
+  private resolvedNoFolderRoot: string | undefined
 
   /**
    * @param ctx - Host context containing the Workspace registry.
@@ -82,6 +103,9 @@ export class WorkspaceController extends TypertRemoteService {
     // stays pending until a picking backend is composed, so a host without one
     // registers no picking namespace instead of answering an unservable verb.
     ctx.plugin(DirectoryPickerController)
+    // Reclaiming empty no-folder directories reads every Session's recorded
+    // directory, so it stays pending until the Session query is composed.
+    ctx.plugin(NoFolderCleanup)
   }
 
   /**
@@ -111,6 +135,31 @@ export class WorkspaceController extends TypertRemoteService {
       )
     })
     return workspace === undefined ? undefined : { workspace: workspaceView(workspace) }
+  }
+
+  /**
+   * Resolve a fresh private working directory for a Session outside every Workspace.
+   * @param signal - caller lifetime; cancels native directory lookup.
+   * @returns an absolute path that Session creation creates; no Workspace is registered.
+   */
+  @Remote('noFolderDirectory')
+  async noFolderDirectory(signal: AbortSignal): Promise<WorkspaceNoFolderDirectoryValue> {
+    return { path: join(await this.noFolderRoot(signal), noFolderSessionName(new Date())) }
+  }
+
+  /**
+   * Resolve the parent of every no-folder Session directory without creating it.
+   * @param signal - caller lifetime; cancels native directory lookup.
+   * @returns the absolute Documents `deepseek-harness/no-folder` path.
+   */
+  async noFolderRoot(signal: AbortSignal): Promise<string> {
+    if (this.resolvedNoFolderRoot === undefined) {
+      const timeout = AbortSignal.timeout(this.config.documentsLookupTimeoutMs)
+      this.resolvedNoFolderRoot = await harnessDocumentsDirectory(
+        NO_FOLDER_DIRECTORY, this.config.documentsDirectory, AbortSignal.any([signal, timeout]),
+      )
+    }
+    return this.resolvedNoFolderRoot
   }
 
   /**
