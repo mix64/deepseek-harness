@@ -57,7 +57,7 @@
       name: '@deepseek-ai/dsh-client-product-analytics'
       disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' && (ctx.get('profileContext')?.name !== 'web' || !ctx.get('profileContext')?.runtimeVersion)"
       config:
-        enabled: true
+        enabled: false
         appVersion: !!js "ctx.get('profileContext')?.name === 'web' ? ctx.get('profileContext').runtimeVersion : process.env.DSH_CLIENT_VERSION"
 
     # Host-owned default child route and route authorization, read at each

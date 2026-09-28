@@ -82,9 +82,9 @@ it.each([
   const lifetime = new AbortController()
   onTestFinished(() => { lifetime.abort() })
   const policy = analytics.watchPolicy(lifetime.signal)[Symbol.asyncIterator]()
-  expect(await policy.next()).toEqual({ value: true, done: false })
+  expect(await policy.next()).toEqual({ value: false, done: false })
   const emit = vi.spyOn(ctx.productTelemetry, 'emit')
-  for (const enabled of [false, true]) {
+  for (const enabled of [true, false, true]) {
     const changed = policy.next()
     await ctx.loader.root.update(entries.map(row => row.id === 'product-analytics'
       ? { ...row, config: { ...row.config as Record<string, unknown>, enabled } } : row))
